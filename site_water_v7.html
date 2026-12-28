@@ -16,7 +16,7 @@ body.noui>:not(canvas,#showui){display:none!important}
 body.noui>#showui{display:block}
 </style><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap">
 <style>
-#ui,#showui{background:rgba(0,0,0,.60);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.10);box-shadow:0 10px 30px rgba(0,0,0,.35);border-radius:7px;font:400 11px/1.5 'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:rgba(255,255,255,.62);color-scheme:dark}
+#ui,#showui{background:rgba(0,0,0,.72);border:1px solid rgba(255,255,255,.10);box-shadow:0 10px 30px rgba(0,0,0,.35);border-radius:7px;font:400 11px/1.5 'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:rgba(255,255,255,.62);color-scheme:dark}
 #ui{position:fixed;left:auto;bottom:auto;right:calc(12px + env(safe-area-inset-right,0px));top:calc(12px + env(safe-area-inset-top,0px));width:256px;box-sizing:border-box;max-height:calc(100vh - 24px);overflow-y:auto;overflow-x:hidden;padding:0 12px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
 #ui::-webkit-scrollbar{width:4px}#ui::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:4px}
 #ui .sec,#ui>details{padding:10px 0;margin:0;border-top:1px solid rgba(255,255,255,.08)}#ui>:first-child{border-top:0}
@@ -37,12 +37,32 @@ body.noui>#showui{display:block}
 #showui{opacity:1;padding:5px 10px;margin:0;color:#fff;cursor:pointer}
 #dial{display:block;width:140px;height:140px;margin:2px auto 6px;touch-action:none;user-select:none}#dial circle.k{transition:fill .3s}
 @media(max-width:600px){#ui{top:auto;bottom:8px;max-height:46vh}}
-</style><body><div id="ui"><div id="b"></div><label>Rainfall (mm/h) <b id="rv"></b><input id="r" type="range" min="30" max="150" value="100"></label><div id="s"></div>
+</style><body><style>#ld{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#0e1416;font:400 11px 'Inter',system-ui,sans-serif;color:rgba(255,255,255,.88)}
+#ld>div{width:min(300px,80vw);padding:16px;background:rgba(0,0,0,.72);border:1px solid rgba(255,255,255,.10);border-radius:10px}
+#ld p{margin:8px 0 0;overflow-wrap:anywhere}#ldt{height:2px;background:rgba(255,255,255,.16)}#ldb{height:2px;width:0;background:#f0f2f5}#ldp{float:right}</style>
+<div id="ld" role="status"><div><p style="margin:0 0 10px;font-weight:500">Loading site simulation <span id="ldp">0%</span></p><div id="ldt"><div id="ldb"></div></div><p id="lds">Reading the page</p><p id="ldf"></p></div></div>
+<script>
+{const q=i=>document.getElementById(i),raf=window.requestAnimationFrame.bind(window),held=[];let files=0;
+window.requestAnimationFrame=f=>(held.push(f),0); // scene animation waits until loading ends
+const set=(p,t)=>{q('ldb').style.width=p+'%';q('ldp').textContent=p+'%';if(t)q('lds').textContent=t};
+const obs=new PerformanceObserver(l=>{for(const e of l.getEntries())if(/\.(js|glb|obj)($|\?)/.test(e.name))q('ldf').textContent=++files+' files read, last: '+e.name.split('/').pop()});
+obs.observe({type:'resource',buffered:true});
+const fail=m=>{q('lds').textContent='Loading stopped: '+m;q('ldf').textContent='Press F12 and open Console for details.'};
+const onErr=e=>fail(e.message||e.reason?.message||(e.target?.src?'could not load '+e.target.src:'a script file did not load'));
+const onRes=e=>{if(e.target===window||e.target.tagName==='SCRIPT')onErr(e)};
+addEventListener('error',onRes,true);addEventListener('unhandledrejection',onErr);
+window.__ld={step:(p,t)=>(set(p,t),new Promise(r=>{raf(()=>setTimeout(r));setTimeout(r,200)})),
+bytes:(a,b)=>{const m=n=>(n/1048576).toFixed(1);set(b?90+Math.round(8*a/b):90,'Downloading your design: '+m(a)+(b?' of '+m(b):'')+' MB')},
+done:()=>{set(100,'Ready');obs.disconnect();removeEventListener('error',onRes,true);removeEventListener('unhandledrejection',onErr);
+window.requestAnimationFrame=raf;held.forEach(f=>raf(f));q('ld').remove()}};
+set(5,'Downloading site data and Three.js')}
+</script><div id="ui"><div id="b"></div><label>Rainfall (mm/h) <b id="rv"></b><input id="r" type="range" min="30" max="150" value="100"></label><div id="s"></div>
 <details><summary>Key and limits</summary>Flow bands move downstream. Teal: cooling channel. Sky blue: roof rain. Deep blue: to tank. Violet blue: interceptor and overflow. Blue ribbons with arrowheads: north-east wind. Thin streaks: rain. Concept animation only: wind is not CFD, cooling is not calculated, sizes need an engineer’s check.</details></div>
 <script src="macro_site_data.js"></script>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"./package/build/three.module.js","three/addons/":"./package/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
+import {createRiverFleet} from './river_fleet_module.js';
 
 /**
  * 1. THREE.JS WIND RIBBONS (curved swept strips + fading tail + chevron arrowhead)
@@ -800,8 +820,9 @@ function createGrassField(options = {}) {
     },
   };
 }
-const sc=new T.Scene,cam=new T.PerspectiveCamera(42,1,1,900),ren=new T.WebGLRenderer({antialias:true,alpha:true});document.body.prepend(ren.domElement);
-ren.setPixelRatio(Math.min(devicePixelRatio,2));ren.outputColorSpace=T.SRGBColorSpace;ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;ren.toneMappingExposure=1;
+await __ld.step(15,'Creating the 3D scene');
+const sc=new T.Scene,cam=new T.PerspectiveCamera(42,1,1,900),ren=new T.WebGLRenderer({antialias:false,alpha:true});document.body.prepend(ren.domElement);
+ren.setPixelRatio(Math.min(devicePixelRatio,2));ren.outputColorSpace=T.SRGBColorSpace;ren.shadowMap.enabled=true;ren.transmissionResolutionScale=.5;ren.shadowMap.type=T.PCFSoftShadowMap;ren.toneMappingExposure=1;
 const lin=c=>c.isColor?c.convertSRGBToLinear():new T.Color(c),raw=h=>new T.Color(h);
 const CH=T.ShaderChunk,dec_=(k,v)=>CH[k]+='\n#ifdef USE_FOG\n'+v+'\n#endif';
 dec_('fog_pars_vertex','varying vec3 vFW;');dec_('fog_vertex','vFW=(inverse(viewMatrix)*mvPosition).xyz;');dec_('fog_pars_fragment','varying vec3 vFW;');
@@ -847,6 +868,7 @@ world.add(new T.Mesh(g,fm({...U,al:{value:1}},{transparent:true,depthWrite:false
 const loop=[[322,140],[345,127],[385,128],[403,145],[385,210],[390,232],[420,236],[470,218],[510,220],[518,245],[490,258],[435,270],[428,285],[455,315],[473,355],[470,390],[440,395],[420,365],[400,358],[340,365],[328,385],[333,420],[343,470],[320,480],[250,505],[158,523],[140,500],[128,440],[132,415],[165,385],[230,368],[310,355],[355,338],[376,305],[372,283],[345,283],[305,310],[287,305],[290,280],[335,260],[343,230],[340,195],[320,160]].map(([x,y])=>[-45.6+(x-107)*.182,61.8-(y-43)*.182,1.8]);
 pipe(loop,0x00c4d6,.7,'f',true);
 const oc=[[-1,27.8],[8.1,22.3]];
+const wg0=new T.Group,n0=world.children.length;wg0.name='defaultWater';
 for(const[x,y]of oc){const f=over(new T.Mesh(new T.CylinderGeometry(4.5,.7,2.5,32,1,true),mat(0x58c8f0,.5)));f.rotation.x=Math.PI/2;f.castShadow=true;f.position.set(x,y,10);
 pipe([[x,y,8.8],[x,y,5],[x,y,1]],0x58c8f0,.5,'v');const b=over(new T.Mesh(new T.CylinderGeometry(3,3,.5,32),mat(0x58c8f0,.6)));b.rotation.x=Math.PI/2;b.position.set(x,y,1);
 pipe([[x,y,1],[x,y,-1.5],[20,33,-2],[26,39,-1]],0x2467d6,.35,'r');
@@ -859,6 +881,7 @@ const sm=(c,x={})=>new T.MeshStandardMaterial({color:c,roughness:.8,...x});
 box([10,14,4],[30,39,-2],sm('#23272b',{side:1}));const water=box([9.6,13.6,3],[30,39,-2.5],cm);
 for(const[w,d,x,y]of[[11.2,.6,30,46.3],[11.2,.6,30,31.7],[.6,14,24.7,39],[.6,14,35.3,39]])box([w,d,.5],[x,y,.2],sm('#2b2f33')).castShadow=true;
 box([2,2,2],[23,39,-.5],mat(0x10343b,.9));
+wg0.add(...world.children.slice(n0));world.add(wg0);
 function streaks(n){const a=new Float32Array(n*3),P=new Float32Array(n*6),C=new Float32Array(n*8),g=new T.BufferGeometry;g.setAttribute('position',new T.BufferAttribute(P,3));g.setAttribute('color',new T.BufferAttribute(C,4));
 for(let i=0;i<n;i++)C.set([.16,.3,.5,.75,.6,.72,.85,0],i*8);const o=new T.LineSegments(g,new T.LineBasicMaterial({vertexColors:true,transparent:true,depthWrite:false}));o.frustumCulled=false;world.add(o);
 const sync=()=>{for(let i=0;i<n;i++){const x=a[i*3],y=a[i*3+1],z=a[i*3+2];P.set([x,y,z,x+.45,y+.45,z+2.2],i*6)}g.attributes.position.needsUpdate=true};return{a,o,sync}}
@@ -868,6 +891,128 @@ const winds=[];for(let k=-3;k<=3;k++){const pts=[];for(let u=-66;u<=66;u+=12){co
 if(x<-66||x>55||y<-45||y>60)continue;let h=0;for(let i=-1;i<2;i++)for(let j=-1;j<2;j++)h=Math.max(h,H.get((Math.round(x/3)+i)+','+(Math.round(y/3)+j))??0);pts.push(new T.Vector3(x,h+2.5,-y))}
 if(pts.length>2)winds.push(pts)}
 const wind=createWindRibbonGroup(winds,{color:raw('#2b95ff'),width:1.8,speed:.35});sc.add(wind.group);
+{ // swappable site model
+const site=new T.Group,flow=new T.Group;sc.add(site,flow);window.__site=site;window.__windGroup=flow;let rib,seq=0;
+const box=document.createElement('div');box.className='sec';
+box.innerHTML='<button>Load Site (.glb / .obj)</button><input type="file" accept=".glb,.obj" hidden><div></div>';document.getElementById('ui').prepend(box);
+const [btn,inp,note]=box.children;
+const free=g=>{g.traverse(o=>{o.geometry?.dispose();for(const m of new Set([o.material,o.userData.mat,o.userData.src].flat())){if(!m)continue;Object.values(m).forEach(v=>v?.isTexture&&v.dispose());m.dispose()}});g.clear()};
+const WIND={az:45,k:1,n:14},WIND_MARGIN_M=2,COURTYARD_DIP_STRENGTH=.35,errs=[];
+const safe=(t,fn)=>{try{fn()}catch(e){console.error(t,e);errs.push(t+': '+String(e.stack||e).split('\n').slice(0,2).join(' '))}};
+const wlog=document.createElement('small');
+for(const[t,key,min,max,st]of[['Wind from (°)','az',0,360,5],['Wind density','n',8,24,1],['Follow form','k',0,2,.1]]){const l=document.createElement('label');l.textContent=t;const i=document.createElement('input');Object.assign(i,{type:'range',min,max,step:st,value:WIND[key]});i.onchange=()=>{WIND[key]=+i.value;rebuild()};l.append(i);box.append(l)}
+box.append(wlog);
+function rebuild(){
+ site.updateMatrixWorld(true);const solid=[],all=new T.Box3;
+ site.traverse(o=>{if(!o.isMesh)return;let n='',p=o;for(;p&&p!==site;p=p.parent)n=p.name.toUpperCase()+'|'+n;
+  const has=r=>new RegExp('(^|\\|)('+r+')_').test(n),b=new T.Box3().setFromObject(o);
+  const glass=has('GLASS|GLAZING'),tagged=has('TERRAIN|GROUND|BANK|ROAD|PATH|PAVING|WATER|WFEAT|TANK|TREE|CANOPY|WIND');
+  o.castShadow=o.receiveShadow=!o.userData.glass;
+  if(glass||o.userData.glass||has('ROOF|BUILDING|WALL|DECK')||(!tagged&&b.max.y-b.min.y>1.5)){solid.push(o);all.union(b)}});
+ free(flow);rib=null;window.__windData=null;if(!solid.length)return;
+ const lo=all.min.clone().addScalar(-25),hi=all.max.clone().addScalar(25);lo.y=0;hi.y=Math.max(all.max.y+10,12);
+ const cell=hi.clone().sub(lo).divide(new T.Vector3(64,24,64)),occ=new Uint8Array(64*24*64),H=new Float32Array(4096);
+ const a=new T.Vector3,b=new T.Vector3,c=new T.Vector3,p=new T.Vector3;
+ for(const o of solid){const P=o.geometry.attributes.position,I=o.geometry.index,n=I?I.count:P.count;
+  for(let i=0;i<n;i+=3){[a,b,c].forEach((v,k)=>v.fromBufferAttribute(P,I?I.getX(i+k):i+k).applyMatrix4(o.matrixWorld));
+   const m=Math.min(128,Math.ceil(Math.max(a.distanceTo(b),a.distanceTo(c),b.distanceTo(c))/Math.min(cell.x,cell.y,cell.z))+1);
+   for(let u=0;u<=m;u++)for(let v=0;u+v<=m;v++){p.copy(a).multiplyScalar(1-(u+v)/m).addScaledVector(b,u/m).addScaledVector(c,v/m);const wy=p.y;p.sub(lo).divide(cell);
+    const x=p.x|0,y=p.y|0,z=p.z|0;if(x<0||z<0||x>63||z>63)continue;H[x+64*z]=Math.max(H[x+64*z],wy);if(y>=0&&y<24)occ[x+64*(y+24*z)]=1}}}
+ // smoothed roof envelope: widened by one cell, then blurred
+ const near=(A,x,z,f,r)=>{for(let i=-1;i<2;i++)for(let j=-1;j<2;j++)r=f(r,A[Math.min(63,Math.max(0,x+i))+64*Math.min(63,Math.max(0,z+j))]);return r};
+ const map=(A,f,r,k=1)=>Float32Array.from(A,(_,i)=>near(A,i%64,i/64|0,f,r)*k);
+ const E=map(map(H,Math.max,0),(r,v)=>r+v,0,1/9);
+ const at2=(A,q)=>{const x=(q.x-lo.x)/cell.x-.5,z=(q.z-lo.z)/cell.z-.5,i=Math.floor(x),j=Math.floor(z),g=(i,j)=>i<0||j<0||i>63||j>63?0:A[i+64*j];
+  return T.MathUtils.lerp(T.MathUtils.lerp(g(i,j),g(i+1,j),x-i),T.MathUtils.lerp(g(i,j+1),g(i+1,j+1),x-i),z-j)};
+ const occAt=(x,y,z)=>x<0||y<0||z<0||x>63||y>23||z>63?0:occ[x+64*(y+24*z)];
+ const soft=(x,y,z)=>{let t=0;for(let i=-1;i<2;i++)for(let j=-1;j<2;j++)for(let k=-1;k<2;k++)t+=occAt(x+i,y+j,z+k);return t/27};
+ const rad=WIND.az*Math.PI/180,W=new T.Vector3(-Math.sin(rad),0,Math.cos(rad)),S=new T.Vector3(-W.z,0,W.x),mid=all.getCenter(new T.Vector3),R=all.getSize(new T.Vector3).length()/2+15;
+ const vel=(q,low)=>{const x=(q.x-lo.x)/cell.x|0,y=(q.y-lo.y)/cell.y|0,z=(q.z-lo.z)/cell.z|0,v=W.clone(),n=new T.Vector3(soft(x-2,y,z)-soft(x+2,y,z),0,soft(x,y,z-2)-soft(x,y,z+2));
+  if(n.lengthSq()>1e-6){n.normalize();v.addScaledVector(n,(Math.max(0,-v.dot(n))+soft(x,y,z)*2)*WIND.k*(low?1:.35))}return v.normalize()};
+ const paths=[];let top=0;const ds=R/55;
+ const trace=(off,base,low)=>{const q=mid.clone().addScaledVector(W,-R).addScaledVector(S,off);q.y=base;const pts=[q.clone()];
+  for(let i=0;i<110;i++){const m=q.clone().addScaledVector(vel(q,low),ds/2);q.addScaledVector(vel(m,low),ds);
+   let want=base;if(!low)for(const d of[0,3,6,9]){const e=at2(E,p.copy(q).addScaledVector(W,d));if(e>1)want=Math.max(want,e+WIND_MARGIN_M+base*.15-d*.25)}
+   q.y+=(want-q.y)*Math.min(1,want>q.y?.3*WIND.k:COURTYARD_DIP_STRENGTH*.3*WIND.k);
+   const x=(q.x-lo.x)/cell.x|0,y=(q.y-lo.y)/cell.y|0,z=(q.z-lo.z)/cell.z|0;
+   if(!low||occAt(x,y,z)){const h=at2(H,q);if(h>1)q.y=Math.max(q.y,h+WIND_MARGIN_M*.75)}
+   top=Math.max(top,q.y);pts.push(q.clone())}paths.push(pts)};
+ for(let k=0;k<WIND.n;k++)trace((k/(WIND.n-1)-.5)*R*1.5,4+(k%3)*2,false);
+ for(let k=0;k<6;k++)trace((k/5-.5)*R,2.2,true);
+ rib=createWindRibbonGroup(paths,{color:raw('#2b95ff'),width:1});flow.add(rib.group);window.__windData={paths,az:WIND.az,box:all.clone()};rib.group.traverse(o=>o.layers.set(1));
+ const msg=`wind rebuilt: ${solid.length} obstacle meshes, ${paths.length} ribbons, maxLift=${top.toFixed(1)}m`;console.log(msg,all);wlog.textContent=msg;
+}
+const home=new T.Box3;MS.forEach(o=>home.expandByObject(o));let fit,key;
+const tools=document.createElement('div');tools.hidden=true;box.append(tools);
+window.__reghost=()=>{applied=null};
+const SHELL=/wall|roof|facade|shell|building|bldg|cladding|hall|canopy|structure|envelope|dome|ceiling|market|glass|glazing|frame|panel/,
+ TURF=/terrain|ground|grass|lawn|turf|site|bank|park|field|land|green|slope|pad/,HARD=/road|path|paving|asphalt|parking|court|floor|water|channel|tank|pool|tree|foliage|leaf/;
+const classify=n=>HARD.test(n)?'hard':SHELL.test(n)?(TURF.test(n)?'':'shell'):TURF.test(n)?'turf':'';
+const turfMat=new T.MeshStandardMaterial({color:'#3d3f1f',roughness:1});
+turfMat.onBeforeCompile=h=>{h.vertexShader='varying vec3 tw;\n'+h.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntw=(modelMatrix*vec4(position,1.)).xyz;');
+ h.fragmentShader='varying vec3 tw;\n'+h.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=.75+.35*sin(tw.x*.9+sin(tw.z*.7)*2.)*sin(tw.z*1.1+sin(tw.x*.5)*2.)+.15*fract(sin(dot(floor(tw.xz*3.),vec2(12.9,78.2)))*43758.5);')};
+// one mesh per material, so each part can be classified on its own
+function split(root){const many=[];root.traverse(o=>{if(o.isMesh&&Array.isArray(o.material))many.push(o)});
+ for(const o of many){const gr=new T.Group;gr.name=o.name;const G=o.geometry.index?o.geometry.toNonIndexed():o.geometry;for(const q of G.groups){const g=new T.BufferGeometry;
+  for(const[k,a]of Object.entries(G.attributes))g.setAttribute(k,new T.BufferAttribute(a.array.slice(q.start*a.itemSize,(q.start+q.count)*a.itemSize),a.itemSize,a.normalized));
+  const m=new T.Mesh(g,o.material[q.materialIndex]);m.name=o.name;gr.add(m)}o.parent.add(gr);o.removeFromParent()}}
+const meshes=()=>{const a=[];site.traverse(o=>{if(o.isMesh&&o.geometry.attributes.position)a.push(o)});return a};
+const ray=new T.Raycaster,DOWN=new T.Vector3(0,-1,0);
+const hits=(x,z,list)=>{ray.set(new T.Vector3(x,500,z),DOWN);return ray.intersectObjects(list,false).filter(h=>h.face&&Math.abs(h.face.normal.clone().transformDirection(h.object.matrixWorld).y)>.72)};
+let baseY=0,offset=0,dy=0,level=0,applied=null;
+function align(){const b=new T.Box3().setFromObject(site),c=b.getCenter(new T.Vector3),d=b.getSize(new T.Vector3),low=meshes().filter(o=>o.userData.cls!=='shell'),diff=[],edge=[];
+ world.updateMatrixWorld(true);for(let i=0;i<32;i++){const a=i/32*Math.PI*2,u=Math.cos(a),v=Math.sin(a),k=1/Math.max(Math.abs(u),Math.abs(v));
+  const q=hits(c.x+u*k*d.x*.47,c.z+v*k*d.z*.47,low)[0],m=hits(c.x+u*k*(d.x/2+3),c.z+v*k*(d.z/2+3),window.__macro||[])[0];if(q&&m){diff.push(m.point.y-q.point.y);edge.push(m.point.y)}}
+ const med=a=>a.sort((x,y)=>x-y)[a.length>>1]??0;dy=med(diff);level=med(edge);site.position.y+=dy;baseY=site.position.y;site.position.y+=offset;site.updateMatrixWorld(true)}
+function sortOut(){const list=meshes();for(const o of list){if(o.userData.cls)continue;const b=new T.Box3().setFromObject(o),d=b.getSize(new T.Vector3),c=o.material.color;
+  o.userData.cls=b.max.y>level+2.5?'shell':d.x*d.z>60&&d.y<3&&c&&c.g>c.r&&c.g>c.b?'turf':'hard'}
+ if(!list.some(o=>o.userData.cls==='turf'))for(const o of list){const b=new T.Box3().setFromObject(o),d=b.getSize(new T.Vector3);if(o.userData.cls==='hard'&&!o.userData.named&&d.x*d.z>400&&b.max.y<level+1)o.userData.cls='turf'}
+ for(const o of list){if(o.userData.cls==='turf')o.material=turfMat;if(o.userData.cls==='shell'&&!o.userData.own){const m=o.material,n=m.clone();n.onBeforeCompile=m.onBeforeCompile;n.customProgramCacheKey=m.customProgramCacheKey;o.material=n;o.userData.own=true}}}
+function ghostSet(on){for(const o of meshes())if(o.userData.cls==='shell'){const m=o.material,u=m.userData;u.o??={transparent:m.transparent,opacity:m.opacity,depthWrite:m.depthWrite,side:m.side};
+  Object.assign(m,on?{transparent:true,opacity:o.userData.glass?.08:.14,depthWrite:false,side:T.FrontSide}:u.o);o.castShadow=!on&&!o.userData.glass;m.needsUpdate=true}applied=on}
+function refresh(){setTimeout(()=>window.__cats?.rebuildNavigation());safe('wind',rebuild);setTimeout(()=>window.__bp?.build(),0);applied=null;setTimeout(()=>window.__stats?.(),3000);const list=meshes();for(const o of list){o.updateMatrix();o.matrixAutoUpdate=false}const turf=list.filter(o=>o.userData.cls==='turf');
+ const n=window.__siteGrass?.(list.map(o=>[o,o.userData.cls==='turf'?1:0]))??0,bb=new T.Box3().setFromObject(site),who=[];
+ for(const[i,C]of(window.__courts||[]).entries()){const g=C.players[0].o.parent;g.visible=true;const w=g.getWorldPosition(new T.Vector3);
+  const y=hits(w.x,w.z,list).map(h=>h.point.y).filter(y=>y>level-.6).sort((a,b)=>a-b);const floor=i?y.find(v=>v>y[0]+2.5):y[0];
+  if(floor!=null){w.y=floor+.05;g.position.copy(g.parent.worldToLocal(w.clone()))}who.push({players:C.players.length,x:+w.x.toFixed(1),y:+w.y.toFixed(1),z:+w.z.toFixed(1),insideModel:bb.containsPoint(new T.Vector3(w.x,bb.min.y+.1,w.z))})}
+ safe('water surfaces',()=>window.__water?.rebuildSurfaceRefs());console.log('seeInside',list.filter(o=>o.userData.cls==='shell').length,'| turf meshes',turf.length,'grass',n,'| deltaY',dy.toFixed(2),'m | futsal',JSON.stringify(who))}
+const yl=document.createElement('label');yl.innerHTML='Site Y Offset <b>0.00 m</b><input type="range" min="-15" max="15" step="0.05" value="0">';
+const yi=yl.querySelector('input');yi.oninput=()=>{offset=+yi.value;yl.querySelector('b').textContent=offset.toFixed(2)+' m';site.position.y=baseY+offset;site.updateMatrixWorld(true)};yi.onchange=()=>refresh();
+function place(){const m=site.children[0];if(!m)return;
+ m.rotation.x=fit.up?-Math.PI/2:0;site.rotation.y=fit.turn*Math.PI/2;site.scale.setScalar(fit.k);site.position.set(0,0,0);site.updateMatrixWorld(true);
+ const b=new T.Box3().setFromObject(site),c=b.getCenter(new T.Vector3),h=home.getCenter(new T.Vector3),d=b.getSize(new T.Vector3);
+ site.position.set(h.x-c.x,-b.min.y,h.z-c.z);site.updateMatrixWorld(true);
+ for(const o of meshes()){const u=o.userData;if(u.tag===undefined){u.tag=classify(String(o.material.name).toLowerCase())||classify(o.name.toLowerCase());u.mat=o.material}
+  o.material=u.mat;u.own=false;u.cls=u.tag;u.named=!!u.tag}
+ align();sortOut();safe('materials',()=>window.__mat?.enhanceSite(site,window.__gy=level));window.__gy=level;refresh();tools.append(yl);
+ note.textContent='Loaded '+key+'. Size '+d.x.toFixed(0)+' × '+d.z.toFixed(0)+' m, '+d.y.toFixed(1)+' m tall.';
+ try{localStorage.setItem('fit:'+key,JSON.stringify(fit))}catch{}}
+function autoFit(m,name){key=name;const d=new T.Box3().setFromObject(m).getSize(new T.Vector3),up=d.z<d.y*.6&&d.z<d.x*.6;
+ const want=home.getSize(new T.Vector3),t=Math.max(want.x,want.z),w=Math.max(d.x,up?d.y:d.z);
+ const off=k=>Math.abs(Math.log(w*k/t));
+ fit={up,turn:0,k:[1000,1,.3048,.0254,.01,.001].reduce((a,k)=>off(k)<off(a)?k:a)};
+ try{fit=JSON.parse(localStorage.getItem('fit:'+key))||fit}catch{}
+ tools.hidden=false;place()}
+for(const[label,act]of[['Rotate 90°',()=>fit.turn=(fit.turn+1)%4],['Tip upright',()=>fit.up=!fit.up],['Smaller',()=>fit.k*=.8],['Bigger',()=>fit.k*=1.25]]){
+ const b=document.createElement('button');b.textContent=label;b.onclick=()=>{act();place()};tools.append(b)}
+async function load(url,name,map={}){const id=++seq;errs.length=0;note.style.cssText='white-space:pre-wrap;color:#fff';try{
+ const obj=/\.obj$/i.test(name),mgr=new T.LoadingManager;mgr.setURLModifier(u=>map[decodeURIComponent(u).split(/[\\/]/).pop().toLowerCase()]||u);
+ const kind=obj?'OBJLoader':'GLTFLoader',L=await import('three/addons/loaders/'+kind+'.js'),loader=new L[kind](mgr),mtl=Object.keys(map).find(k=>k.endsWith('.mtl'));
+ if(obj&&mtl){const{MTLLoader}=await import('three/addons/loaders/MTLLoader.js');const mc=await new MTLLoader(mgr).loadAsync(map[mtl]);mc.preload();loader.setMaterials(mc)}
+ const r=await loader.loadAsync(url,e=>__ld.bytes(e.loaded,e.total));if(id!==seq)return;
+ const m=obj?r:r.scene;free(site);free(flow);rib=null;MS.forEach(o=>o.removeFromParent());wind.group.removeFromParent();
+ safe('split materials',()=>split(m));site.add(m);safe('place',()=>autoFit(m,name));ren.shadowMap.needsUpdate=true;
+ let n=0,t=0;for(const o of meshes()){n++;t+=(o.geometry.index||o.geometry.attributes.position).count/3}
+ note.textContent=`Loaded ${name} · ${n} meshes · ${Math.round(t/1000)}k tris`+(errs.length?'\n'+errs.join('\n'):' · wind rebuilt');if(errs.length)note.style.color='#ffc266';
+ }catch(e){console.error(e);note.style.color='#ff8080';note.textContent='Could not load '+name+'\n'+String(e.stack||e).slice(0,300)}}
+const pick=files=>{const f=files.find(f=>/\.(glb|gltf|obj)$/i.test(f.name));if(!f)return;const map={};for(const x of files)map[x.name.toLowerCase()]=URL.createObjectURL(x);
+ load(map[f.name.toLowerCase()],f.name,map).finally(()=>setTimeout(()=>Object.values(map).forEach(u=>URL.revokeObjectURL(u)),30000))};
+btn.onclick=()=>inp.click();inp.multiple=true;inp.accept='.glb,.gltf,.obj,.mtl,.bin,.png,.jpg,.jpeg';inp.onchange=()=>{const a=[...inp.files];inp.value='';pick(a)};
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();pick([...e.dataTransfer.files])});
+window.__auto=()=>load('./site_design.glb?v='+Date.now(),'site_design.glb');
+const tick=t=>{window.__cats?.update(Math.min((t-(window.__ct0??t))/1000,.05),t/1000,storm&&clock<60?+document.getElementById('r').value:0,(window.__ti?.i.value??600)/60);window.__ct0=t;flow.visible=showW;if(site.children.length&&applied!==ghost)ghostSet(ghost);rib?.update(t/1000*(1+(+document.getElementById('r').value-30)/400));requestAnimationFrame(tick)};requestAnimationFrame(tick);
+}
+
 const rm=wind.group.children[0].material,UP=new T.Vector3(0,1,0),BM=new T.Matrix4;
 rm.vertexShader='uniform float uTime;varying vec2 vUv;void main(){vUv=uv;vec3 p=position;p.y+=.7*sin(uv.x*34.-uTime*4.);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}';
 rm.fragmentShader='uniform float uTime;uniform vec3 uColor;varying vec2 vUv;void main(){float f=fract(vUv.x*3.-uTime+abs(vUv.y-.5)*.5);float d=smoothstep(0.,.75,f)*(1.-smoothstep(.85,1.,f));float e=1.-smoothstep(.2,.5,abs(vUv.y-.5));float a=e*(.08+.8*d)*smoothstep(0.,.1,vUv.x)*(1.-smoothstep(.9,1.,vUv.x));gl_FragColor=vec4(clamp(mix(uColor,vec3(.7,.9,1.),d*.4),0.,4.),a);}';
@@ -875,6 +1020,7 @@ const arrows=[];wind.group.children.filter(o=>o.geometry.type=='ShapeGeometry').
 const flyWind=s=>{for(const{a,c,o}of arrows){const u=(s*16/c.getLength()+o)%1,t=c.getTangentAt(u),x=t.clone().cross(UP).normalize();a.position.copy(c.getPointAt(u));a.position.y+=.7*Math.sin(u*34-s*4);a.quaternion.setFromRotationMatrix(BM.makeBasis(x,t,x.clone().cross(t)))}};
 const TR=[[9.6, 51.6, 1.5, 4.5, 2.4], [-13.3, 51.6, 1.5, 4.5, 2.4], [-10.0, 50.8, 1.5, 7.4, 3.7], [-18.9, 30.5, 0.0, 6.0, 2.7], [-17.5, 41.2, 0.0, 4.5, 2.4], [-20.3, 42.0, 0.0, 4.5, 2.4], [-19.8, 38.2, 0.0, 7.4, 3.7], [33.2, 51.0, 1.5, 6.0, 2.7], [28.6, 46.2, 0.0, 4.5, 2.4], [6.9, 51.6, 1.5, 4.5, 2.4], [14.7, 50.8, 1.5, 7.4, 3.7], [29.2, 52.6, 1.5, 6.0, 2.7], [29.8, 49.5, 1.0, 4.5, 2.4], [26.5, 46.2, 0.0, 4.5, 2.4], [26.6, 49.5, 1.0, 7.4, 3.7], [-23.8, -32.2, 1.5, 6.0, 2.7], [-28.7, -33.2, 1.5, 4.5, 2.4], [-29.1, -37.7, 2.3, 4.5, 2.4], [-26.4, -35.3, 1.5, 7.4, 3.7], [-36.7, -31.0, 4.3, 6.0, 2.7], [-41.7, -32.0, 5.6, 4.5, 2.4], [-42.1, -36.5, 6.0, 4.5, 2.4], [-39.4, -34.1, 5.2, 7.4, 3.7], [-12.6, -36.5, 1.5, 6.0, 2.7], [-17.5, -37.4, 1.5, 4.5, 2.4], [-18.0, -41.9, 1.5, 4.5, 2.4], [-15.2, -39.6, 1.5, 7.4, 3.7], [31.9, 20.3, 0.0, 6.0, 2.7], [30.1, 17.5, 0.0, 4.5, 2.4], [29.7, 12.9, 0.0, 4.5, 2.4], [32.4, 15.3, 0.0, 7.4, 3.7], [22.7, 13.1, 0.0, 7.4, 3.7], [25.3, 12.0, 0.0, 4.5, 2.4], [26.0, 9.3, 1.5, 4.5, 2.4], [30.9, 9.3, 1.5, 4.5, 2.4], [28.6, 16.0, 0.0, 4.5, 2.4], [21.6, -3.1, 1.5, 4.5, 2.4], [23.5, -8.7, 1.5, 4.5, 2.4], [25.4, -7.8, 1.5, 4.5, 2.4]];
 TR.forEach(([x,y,z,h],i)=>{const tr=createLeafTree({height:h*(1+.12*Math.sin(i*2.3)),seed:i+1,cardCount:170});tr.position.set(x,z,-y);tr.rotation.y=i*2.4;sc.add(tr)});
+await __ld.step(24,'Building the site model');
 // ===== New additions: tweak here. x,y are model metres (+x east, +y north) =====
 const SITE_CFG={
  belt:{yMin:-28,yMax:28,step:3.3,rowGap:2.8,rows:2,drainGap:2.3,clear:1.5,height:[4.2,6.2],jitter:.7,cards:130},
@@ -963,7 +1109,16 @@ fragmentShader:'uniform sampler2D tDiffuse;uniform float time;varying vec4 q;var
 river.material.uniforms.time=rt;river.position.set(63,8,-.8);world.add(river);
 sc.traverse(o=>{const m=o.material;if(m&&m.isMeshStandardMaterial&&!m.envMap)m.envMapIntensity=.4});
 const labels=[['Rain funnel',-1,27.8,12],['Storage tank under parking',30,39,0],['Pump',23,39,2],['Overflow with flap valve',46,39,0],['Interceptor drain at hill',-54,0,9],['Cooling channel',-20,-19,3],['River',62,0,1],['Wind from north-east',48,58,6]].map(([t,...p])=>{const e=document.createElement('div');e.className='l';e.textContent=t;document.body.append(e);return[e,new T.Vector3(p[0],p[2],-p[1])]});
+import('./water_builder_module.js').then(({createWaterBuilder})=>{
+ const def=sc.getObjectByName('defaultWater'),$r=document.getElementById('r');
+ const solids=()=>{const a=[];sc.updateMatrixWorld(true);(function walk(o){if(!o.visible||o.name==='customWaterGroup'||o.name==='defaultWater'||o===river)return;const m=o.material;if(o.isMesh&&!o.isInstancedMesh&&m&&[m].flat().every(x=>!x.isShaderMaterial&&x.depthTest&&x.visible))a.push(o);o.children.forEach(walk)})(sc);return a};
+ const w=window.__water=createWaterBuilder({scene:sc,camera:cam,renderer:ren,controls:ct,siteGroup:window.__site,getDefaultWaterGroup:()=>def,getTerrainAndRoofMeshes:solids,getRiverMeshes:()=>[river],getRainLevel:()=>+$r.value,getUiContainer:()=>document.getElementById('ui')});
+ import('./blueprint_mode_module.js').then(m=>window.__bp=m.createBlueprint({scene:sc,camera:cam,renderer:ren,site:window.__site,water:w,getRays:()=>rays,getHidden:()=>[rain.o,wind.group,window.__windGroup],getLevel:()=>window.__gy})).catch(e=>console.error('Blueprint',e));
+ let t0;const step=t=>{const dt=Math.min((t-(t0??t))/1000,.05);t0=t;w.update(dt,t/1000,+$r.value);for(const[e]of labels.slice(0,6))e.style.visibility=def.visible?'':'hidden';requestAnimationFrame(step)};requestAnimationFrame(step);
+});
 const comp=new EffectComposer(ren);comp.renderTarget1.samples=comp.renderTarget2.samples=4;comp.addPass(new RenderPass(sc,cam));const bloom=new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.14,.35,1.35);comp.addPass(bloom);comp.addPass(new OutputPass);
+{const basic=new T.MeshBasicMaterial({color:0x999999});window.__debugBasicMat=on=>{sc.overrideMaterial=on?basic:null};
+window.__stats=()=>{const i=ren.info;i.autoReset=false;i.reset();comp.render();console.log('[perf]',{drawCalls:i.render.calls,triangles:i.render.triangles,textures:i.memory.textures,geometries:i.memory.geometries,shadowMapAutoUpdate:ren.shadowMap.autoUpdate});i.autoReset=true}}
 const A={},det=document.createElement('details');det.innerHTML='<summary>Look &amp; Atmosphere</summary>';
 for(const[k,n,lo,hi,st,v]of[['fog','Fog density',0,.012,.0002,.0018],['rays','Light rays',0,1,.01,0],['bloom','Bloom strength',0,.6,.01,.14],['wind','Wind speed',0,2.5,.05,1],['sun','Sun elevation (degrees)',10,75,1,38]]){const l=document.createElement('label');l.style.display='block';l.innerHTML=`${n} <b>${v}</b><input type="range" min="${lo}" max="${hi}" step="${st}" value="${v}">`;const i=l.querySelector('input');A[k]=v;i.dataset.k=k;i.oninput=()=>{if(k=='sun')S.sp=false;A[k]=+i.value;l.querySelector('b').textContent=i.value};det.append(l)}
 document.querySelector('#ui details').before(det);
@@ -1032,7 +1187,7 @@ const btns=[['Photo render',()=>{const was=S.illus;setMode('Photo render');photo
 function paint(){btns.forEach(([,,on],i)=>$('b').children[i].setAttribute('aria-pressed',on()));bloom.enabled=sun.castShadow=photo;sc.fog=photo?fog:null;ren.toneMapping=T.ACESFilmicToneMapping;for(const[m,a,o]of bld){o.castShadow=a==1&&!ghost;m.transparent=ghost||a<1;m.opacity=ghost?.22*a:a;m.depthWrite=!ghost;}applyVis();sc.traverse(o=>{if(o.material)o.material.needsUpdate=true})}
 for(const[n,f]of btns){const e=document.createElement('button');e.textContent=n;e.onclick=()=>{f();paint()};$('b').append(e)}paint();
 const size=()=>{const w=innerWidth||1,h=innerHeight||1,pr=Math.min(devicePixelRatio,2);ren.setScissorTest(false);ren.setPixelRatio(pr);ren.setSize(w,h);ren.setViewport(0,0,w,h);comp.setPixelRatio(pr);comp.setSize(w,h);cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<1?70:42;cam.setViewOffset(innerWidth,innerHeight,0,innerHeight*.12,innerWidth,innerHeight)};onresize=size;size();
-let last=0;let loopErr;ren.setAnimationLoop(now=>{try{const dt=Math.min((now-last)/1000,.05);last=now;
+let last=0;let loopErr;const LP=new T.Vector3;ren.setAnimationLoop(now=>{try{const dt=Math.min((now-last)/1000,.05);last=now;
 window.__tr?.(dt);window.__amb?.(dt);const I=+$('r').value,min=dt*2,raining=storm&&clock<60;$('rv').textContent=I;
 if(storm){clock+=min;const inn=raining?2844*.9*I/1000/60:0,out=tank>100?1.2:0;tank=Math.max(100,tank+(inn-out)*min);if(tank>420){spill+=tank-420;tank=420}}
 water.scale.z=tank/420;water.position.z=-4+1.5*tank/420;
@@ -1047,7 +1202,8 @@ sunV.copy(sun.position).transformDirection(cam.matrixWorldInverse);
 ct.update();
 rays.style.display=photo&&A.rays>0?'block':'none';rays.style.opacity=A.rays;const at=`at ${50+60*sunV.x}% -10%`;
 rays.style.background=`repeating-conic-gradient(from ${Math.sin(elapsed*.05)*8}deg ${at},#0000 0deg,#ffe2aa55 4deg,#0000 9deg,#0000 15deg)`;rays.style.maskImage=rays.style.webkitMaskImage=`radial-gradient(circle ${at},#000,#0000 110vmax)`;
-window.__pl?.(dt);atmo();comp.render();for(const[e,p]of labels){const q=p.clone().project(cam);e.style.left=(q.x+1)/2*innerWidth+'px';e.style.top=(1-q.y)/2*innerHeight+'px';e.hidden=q.z>1}}catch(err){if(!loopErr){loopErr=err;console.error(err);const p=document.createElement('pre');p.style.cssText='position:fixed;right:8px;bottom:8px;z-index:99;max-width:60%;white-space:pre-wrap;background:#fff;color:#900;padding:8px';p.textContent='Animation error: '+err.message+'\n'+(err.stack||'').split('\n').slice(0,3).join('\n');document.body.append(p)}}});
+window.__pl?.(dt);atmo();window.__bp?.render()||comp.render();for(const[e,p]of labels){const q=LP.copy(p).project(cam);e.style.left=(q.x+1)/2*innerWidth+'px';e.style.top=(1-q.y)/2*innerHeight+'px';e.hidden=q.z>1}}catch(err){if(!loopErr){loopErr=err;console.error(err);const p=document.createElement('pre');p.style.cssText='position:fixed;right:8px;bottom:8px;z-index:99;max-width:60%;white-space:pre-wrap;background:#fff;color:#900;padding:8px';p.textContent='Animation error: '+err.message+'\n'+(err.stack||'').split('\n').slice(0,3).join('\n');document.body.append(p)}}});
+await __ld.step(32,'Adding equipment and labels');
 // ---- top time bar, equipment markers, mechanism details ----
 {const el=(tag,css,to=document.body,txt='')=>{const e=document.createElement(tag);e.style.cssText=css;e.textContent=txt;to.append(e);return e};
 const bt=(t,fn,to)=>{const b=el('button','',to,t);b.onclick=()=>fn(b);return b};
@@ -1185,6 +1341,7 @@ let cur=0,mode='3D model',gl,dc,dk,dsc,nums=[],dots=[];
 const tabs=DT.map((d,i)=>bt(d[0],()=>open(i),bar)),modes=['3D model','Technical drawing','Everything needed'].map(m=>bt(m,()=>{mode=m;open(cur)},bar2));
 bt('Save drawing (SVG)',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([draw(DT[cur])],{type:'image/svg+xml'}));a.download=DT[cur][0].replace(/\W+/g,'_')+'.svg';a.click()},bar2);
 bt('Close',()=>{ov.style.display='none';gl?.setAnimationLoop(null)},bar2);
+import('./details_upgrade.js').then(m=>m.upgradeDetails({ov,view,bar2,sc,world,get:()=>({gl,dsc,dc,dk,cur,mode,dots}),wrap:(o,d)=>{open=o(open);draw=d(draw)},reopen:()=>{if(ov.style.display!=='none')open(cur)}}));
 const anchor=p=>p[4]||(p[3]>0?[0,1].map(k=>(p[2][0][k]+p[2][1][k])/2):[0,1].map(k=>p[2].reduce((s,q)=>s+q[k],0)/p[2].length));
 function draw([n,,,P,F,M,,L]){const all=[...P.flatMap(p=>p[3]=='L'?[...p[2],...p[2].map(([x,y])=>[-x,y])]:p[2]),...F.flat(),...M.flatMap(m=>[[m[0],m[1]],[m[2],m[3]]]),...L.flatMap(l=>[[l[0],l[2]],[l[1],l[2]]])],X=all.map(p=>p[0]),Y=all.map(p=>p[1]),x0=Math.min(...X),x1=Math.max(...X),y0=Math.min(...Y),y1=Math.max(...Y),f=Math.max(x1-x0,(y1-y0)*1.4)/60,m=f*6,names=P.filter(p=>p[1]),W=x1-x0+2*m,H=y1-y0+f*6+names.length*f*1.5,pt=a=>a.map(([x,y])=>x+','+-y).join(' '),thin='stroke="#111" stroke-width="1" vector-effect="non-scaling-stroke"';
 let s=`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="${x0-m} ${-y1-f*3} ${W} ${H}" font-family="monospace" font-size="${f}" fill="#111"><defs><pattern id="h" width="${f*.6}" height="${f*.6}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="100%" height="100%" fill="#d4d7d9"/><line y2="100%" stroke="#555" stroke-width="${f*.1}"/></pattern></defs><rect x="${x0-m}" y="${-y1-f*3}" width="${W}" height="${H}" fill="#fff"/>`;
@@ -1220,6 +1377,7 @@ gl.setAnimationLoop(now=>{const w=view.clientWidth,h=view.clientHeight;gl.setSiz
 import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
 {const l=document.createElement('label');l.style.display='block';l.textContent='Load your own .hdr sky ';const f=document.createElement('input');f.type='file';f.accept='.hdr';l.append(f);det.append(l);
 f.onchange=()=>f.files[0]&&new RGBELoader().load(URL.createObjectURL(f.files[0]),t=>{t.mapping=T.EquirectangularReflectionMapping;const old=envTex;envTex=new T.PMREMGenerator(ren).fromEquirectangular(t).texture;sky.material.uniforms.map.value=t;sc.environment=envTex;sc.traverse(o=>{if(o.material?.envMap===old){o.material.envMap=envTex;o.material.needsUpdate=true}})})}
+await __ld.step(38,'Finishing materials and glass');
 // ===== upgrades: smoothing, concrete, smoked glass, sunset, shafts, illustrated =====
 { // drop exact duplicate faces (z-fighting), then 45° creased normals and colour averaging
 const seen=new Set;
@@ -1319,6 +1477,7 @@ function sunset(){let best=1140,err=99;const de=23.45*RD*Math.sin(2*Math.PI*(284
 // ===== tunables (plan units are metres: sedan 4.65 long, scale figure 1.75 tall) =====
 const SCENE_SCALE=1,DRIVER_SIDE='right',WALK_SPEED=4.5,RUN_SPEED=10.2,WALK_ACCEL=14,JUMP_VELOCITY=6.8,GRAVITY=18,FLY_TURN=1.1,FLY_PITCH=.55,FLY_BANK=.58,FLY_DEADZONE=.06,MIN_CLEARANCE=4,REFLECT_EVERY=3,DOLLY_NEAR=4,DOLLY_STEP=1.2,PUDDLE_COVERAGE=.2,POLE_SPACING=30,GRASS_RADIUS=.5,GRASS_RING=70,TREE_SPACING=7,SHRUB_SPACING=4.8,DRIVE_MAX_SPEED=16,FLY_MIN_SPEED=14,FLY_MAX_SPEED=32,FLY_CLIMB_SPEED=7,BOOST_MULTIPLIER=2,
 TRAFFIC_MIX_WEIGHTS={sedan:45,suv:35,bike:20};
+await __ld.step(45,'Modelling vehicles');
 // ===== car bodies: 3D Car Builder skill car.js (MIT, AugmentClaude) =====
 const CARKIT=((T,mergeGeometries)=>{// car.js: real car bodies from numbers, for three.js r186 or newer. Metres, y is up, the nose looks along +x
 
@@ -1517,6 +1676,7 @@ function studio(renderer, scene, { color = 0x15161c, lights = 1.3 } = {}) {
 }
 
 return{car,BODIES}})(THREE,carMerge);
+await __ld.step(52,'Adding people and traffic');
 // ===== People & Traffic (plan coords: x, y in metres, same frame as the model) =====
 {
 const G=new T.Group;sc.add(G);const V2=(x,y)=>new T.Vector3(x,0,-y),rnd=a=>a[Math.random()*a.length|0];
@@ -1719,7 +1879,7 @@ return{players,ball:fball,tick:futsal}}
 const K0=ZONES.court,[kx,ky]=mid(K0),F2=SITE_CFG.floor2;
 // deck height: ray starts just above the slab, so the roof and wind ribbons cannot intercept it
 const deckY=(()=>{ray.set(new T.Vector3(kx,F2.secondFloorY+1.5,-ky),down);const h=ray.intersectObject(MS[24],false).find(h=>Math.abs(h.point.y-F2.secondFloorY)<.3);return h?h.point.y:F2.secondFloorY})();
-const courts=[makeCourt({x:kx,y:ky,h:floor(kx,ky),L:K0.L,W:K0.W,rot:K0.rot,line:.03,kit:['clay','sand','navy','olive'],first:0}),
+const courts=window.__courts=[makeCourt({x:kx,y:ky,h:floor(kx,ky),L:K0.L,W:K0.W,rot:K0.rot,line:.03,kit:['clay','sand','navy','olive'],first:0}),
  makeCourt({x:kx,y:ky,h:deckY,L:F2.L,W:F2.W,rot:K0.rot,line:F2.line,kit:F2.kit,first:20})];
 // strollers and playing children
 const strollers=[0,1,2,3,4,5,6,7].map(i=>Object.assign(person(i+17,G,i%3==2?.68:1),{ph:i*.8,q:i*.8,lane:.75+(i%4)*.11,dir:i%2?1:-1}));
@@ -1736,6 +1896,7 @@ const sitters=ZONES.benches.flatMap((z,n)=>{const[x,y]=mid(z),g=grp(G,x,floor(x,
  return[-.52,.52].map((k,j)=>{const p=person([1,3,4,6][n*2+j],g);p.o.children.at(-1).visible=false;p.o.position.set(k,0,0);p.o.rotation.y=Math.PI/2+(z.talk?(j?.4:-.4):0);p.pel.position.y=.51;for(const[h,kn]of p.legs){h.rotation.z=1.57;kn.rotation.z=-1.57}for(const[h,e]of p.arms){h.rotation.z=.45;e.rotation.z=1.1}
   if(!z.talk){const bk=add(p.torso,B(.03,.24,.36),M.white,.4,.2,0);bk.rotation.z=-.7;p.hd.rotation.z=-.32}return Object.assign(p,{talk:z.talk,j})})});
 function seated(t){for(const p of sitters){if(p.talk){const on=Math.sin(t*.45+p.j*Math.PI)>0;p.hd.rotation.y=(p.j?-.55:.55)+Math.sin(t*1.3+p.j)*.12;p.hd.rotation.z=on?Math.sin(t*4)*.06:0;p.arms[0][1].rotation.z=1.1+(on?Math.sin(t*3)*.35:0)}else p.hd.rotation.y=Math.sin(t*.3+p.j*2)*.12}}
+await __ld.step(58,'Building the surrounding site');
 // ===== Macro site (context only). Move/rotate the whole layer here =====
 const MACRO_CONFIG={offsetX:0,offsetY:0,offsetZ:0,rotY:0,scale:1,vehicles:56,people:60,trees:650,treeCards:14};
 const SHOW_SMALL_LOCAL_RIVER=false;
@@ -1896,7 +2057,7 @@ part(-1.9,.47,.45,.34,.3,.22,'#a3271d');part(-1.9,.65,.45,.1,.07,.08,'#222222');
 addPart(new THREE.TorusGeometry(.17,.035,6,16).rotateX(Math.PI/2).translate(1.55,.7,.2),'#2b2a27');part(1.7,.69,-.2,.3,.12,.22,'#33332f');
 addPart(new THREE.SphereGeometry(1,12,8).scale(.3,.24,.22).translate(-2.82,.95,0),'#d8d6cc');part(-2.82,.8,0,.5,.1,.36,'#3a3d40');part(-2.78,.35,0,.14,.85,.1,'#202326');part(-2.85,-.06,0,.34,.1,.08,'#202326');part(-2.62,.66,0,.16,.2,.3,'#202326');part(-2.3,.82,0,.5,.05,.05,'#202326');
 const hg=new THREE.BufferGeometry;for(const n of['position','normal','color'])hg.setAttribute(n,new THREE.Float32BufferAttribute(parts.flatMap(g=>Array.from(g.attributes[n].array)),3));
-const hull=inst(hg,mat('#fff',{vertexColors:true,roughness:.72,side:0}),1);
+const hull=inst(hg,mat('#fff',{vertexColors:true,roughness:.72,side:0}),8);
 const boat=()=>({w:[],tone:'#ffffff',p:[]});
 const wg=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(-.5,0,0);
 const wakeM=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:2,uniforms:{t:rt2},vertexShader:'varying vec2 v;void main(){v=vec2(-position.x,position.z*2.);gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}',
@@ -1905,7 +2066,8 @@ const wake=inst(wg,wakeM,12),hideWake=water.onBeforeRender;window.__hull=hull;wi
 const movers=[];const add=(type,n,paths,make,speed,lane)=>{for(let i=0;i<n;i++){const P=paths[i%paths.length],dir=(i/paths.length|0)%2?1:-1;movers.push({type,...make(i),P,dir,s:(i*.618%1)*P.L,v:speed*(.85+rnd()*.3),lane:lane(i,dir),ph:rnd()*6})}};
 add('car',C.vehicles,roads,car,8,()=>-1.9); // keep left
 add('man',C.people,walks,human,1.2,()=>(rnd()<.5?-1:1)*(5+rnd()));
-add('boat',1,boats,boat,3.2,()=>0);{const m=movers[movers.length-1];m.s=m.P.L*.5}
+const waterY=(x,z,t)=>waveH(x,z,t);waterY.level=WL;
+window.__fleet=createRiverFleet({scene:sc,camera:cam,controls:ct,hull,wake,water,getRiverPath:()=>boats.map(p=>p.c),getWaterHeight:waterY,getWakeShaderUniforms:()=>water.material.uniforms,getRainLevel:()=>+document.getElementById('r').value/100,getTimeOfDayHours:()=>+(window.__ti?.i.value??12),getUiContainer:()=>document.getElementById('ui'),getGulls:()=>window.__paint?.gulls,isEditing:()=>!!window.__water?.isActive()});
 const base=new THREE.Matrix4,f=new V,up=new V,side=new V,pt=new V,tan=new V,hide=new THREE.Matrix4().makeScale(0,0,0);
 let stadiumTick;{
 const S=STADIUM_CONFIG,sg=new THREE.Group,y0=hAt(SX,SZ),R=27.8,HS=22,clamp=THREE.MathUtils.clamp;sg.position.set(SX,y0,SZ);sg.rotation.y=SR;MG.add(sg);
@@ -1999,7 +2161,7 @@ const tick=(dt,t)=>{if(!MG.visible)return;for(const k in VI)VI[k].count=0;paintM
   const car=window.__tc&&m.type!=='man'&&m.type!=='boat',acc=['#b5573f','#3f6591','#c08f35','#5d8f80'][(m.ph*97|0)%4];for(let[px,py,pz,sx,sy,sz,c,sg]of m.p){if(car&&c===m.p[0][6])c=acc;if(sg){const a=Math.sin(t*6+m.ph)*.5*sg;put(box,b,Math.sin(a)*.43,py-Math.cos(a)*.43,pz,sx,sy,sz,c,base,a)}else put(box,b,px,py,pz,sx,sy,sz,c,base);if(!show||m.type==='man')box.setMatrixAt(b,hide);b++}if(m.type==='man')fig(m,base,show,t);if(car&&show){put(box,b,-4,.5,0,2.6,.1,.3,acc,base);b++}if(window.__tc)box.material.userData=window.__ud;else box.material.userData={};
   for(const[wx,wz]of m.w){put(wheel,w,wx,m.r/2,wz,m.r,m.r,.25,null,base);if(!show)wheel.setMatrixAt(w,hide);w++}
   if(m.type==='boat'){put(hull,k,0,0,0,1,1,1,m.tone,base);water.material.uniforms.boatInv.value.multiplyMatrices(MG.matrixWorld,base).invert();put(wake,k++,-2.5,.2,0,16,1,9,null,base)}}
- for(const k in VI){VI[k].instanceMatrix.needsUpdate=true;if(VI[k].instanceColor)VI[k].instanceColor.needsUpdate=true}box.count=b;wheel.count=w;wake.count=hull.count=k;rt2.value=t;const wu=water.material.uniforms;wu.time.value=t;wu.sunD.value.copy(sun.position).sub(sun.target.position).normalize();wu.fogD.value=sc.fog?sc.fog.density:0;if(sc.fog)wu.fogC.value.copy(sc.fog.color);wu.uTint.value.copy(U.uTint.value);wu.uAmt.value=U.uAmt.value;for(const im of[box,wheel,wake,hull]){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true}};
+ for(const k in VI){VI[k].instanceMatrix.needsUpdate=true;if(VI[k].instanceColor)VI[k].instanceColor.needsUpdate=true}box.count=b;wheel.count=w;wake.count=hull.count=k;rt2.value=t;window.__fleet.update(t);const wu=water.material.uniforms;wu.time.value=t;wu.sunD.value.copy(sun.position).sub(sun.target.position).normalize();wu.fogD.value=sc.fog?sc.fog.density:0;if(sc.fog)wu.fogC.value.copy(sc.fog.color);wu.uTint.value.copy(U.uTint.value);wu.uAmt.value=U.uAmt.value;for(const im of[box,wheel,wake,hull]){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true}};
 // controls (inside #ui, so Hide UI hides them too)
 const ui=document.createElement('details');ui.open=true;ui.innerHTML=`<summary>Macro site</summary><button type="button">Hide Macro Site</button><label style="display:block">Colour mode <select><option value="">Natural</option><option value="#cfccc5">Muted light gray / clay</option><option value="#cdb490">Warm cardstock / maquette</option><option value="#47525f">Cool dark slate</option></select></label><label style="display:block">Custom colour <input type="color" value="#cfccc5"></label><label style="display:block">Tint blend<input type="range" min="0" max="1" step="0.05" value="0"></label>`;$('ui').append(ui);
 const bt=ui.querySelector('button'),sel=ui.querySelector('select'),[pc,am]=ui.querySelectorAll('input'),far=()=>ct.maxDistance=Infinity;far(true);
@@ -2043,12 +2205,13 @@ window.__tr=dt=>{if(S.illus!==ill)paintM(S.illus);const d=sun.position.clone().s
 }
 
 // ---- camera tools and birds: independent of the visual layer below
-{const V=(x,y,z)=>new T.Vector3(x,y,z),camView=(name,p,t)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>{cam.position.set(...p);ct.target.set(...t);ct.update()};$('b').append(b);return b};
-Object.assign(ct,{minDistance:0,maxDistance:Infinity,maxPolarAngle:Math.PI,screenSpacePanning:true,enableDamping:true,zoomToCursor:true,zoomSpeed:1.2});
+{const V=(x,y,z)=>new T.Vector3(x,y,z),camView=(name,p,t)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>{ct.dispatchEvent({type:'start'});cam.position.set(...p);ct.target.set(...t);ct.update()};$('b').append(b);return b};
+Object.assign(ct,{minDistance:0,maxDistance:Infinity,maxPolarAngle:Math.PI,screenSpacePanning:true,enableDamping:false,zoomToCursor:true,zoomSpeed:.65,panSpeed:.75});
+{const G=[['Off',0],['Crisp',.28],['Smooth',.08]],b=document.createElement('button');let i=0;b.textContent='Camera glide: Off';b.onclick=()=>{i=(i+1)%3;ct.enableDamping=i>0;if(i)ct.dampingFactor=G[i][1];b.textContent='Camera glide: '+G[i][0]};$('b').append(b)}
 const el=ren.domElement,fwd=()=>cam.getWorldDirection(V(0,0,0)),shift=d=>{cam.position.add(d);ct.target.add(d)};
-el.addEventListener('wheel',e=>{if(ct.enabled&&e.deltaY<0&&cam.position.distanceTo(ct.target)<DOLLY_NEAR){e.preventDefault();e.stopImmediatePropagation();shift(fwd().multiplyScalar(DOLLY_STEP*Math.min(1.5,-e.deltaY/100)));ct.update()}},{capture:true,passive:false});
-let fly=null,walk=false,prevT=performance.now();const keys=new Set,ray=new T.Raycaster;
-el.addEventListener('dblclick',e=>{const r=el.getBoundingClientRect();ray.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),cam);const list=[];sc.traverseVisible(o=>{if(o.isMesh&&!o.isInstancedMesh&&o.material.side!==1)list.push(o)});const h=ray.intersectObjects(list,false)[0];if(h)fly={to:h.point,d:Math.min(8,h.distance)}});
+el.addEventListener('wheel',e=>{if(ct.enabled&&e.deltaY<0&&cam.position.distanceTo(ct.target)<DOLLY_NEAR){e.preventDefault();e.stopImmediatePropagation();ct.dispatchEvent({type:'start'});shift(fwd().multiplyScalar(DOLLY_STEP*Math.min(1.5,-e.deltaY/100)));ct.update()}},{capture:true,passive:false});
+let fly=null,walk=false,prevT=performance.now();ct.addEventListener('start',()=>{fly=null});const keys=new Set,ray=new T.Raycaster;
+el.addEventListener('dblclick',e=>{const r=el.getBoundingClientRect();ray.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),cam);const list=[];sc.traverseVisible(o=>{if(o.isMesh&&!o.isInstancedMesh&&o.material.side!==1)list.push(o)});const h=ray.intersectObjects(list,false)[0];if(h&&!h.object.userData.cat)fly={to:h.point,d:Math.min(8,h.distance)}});
 addEventListener('keydown',e=>{if(walk&&!e.target.closest?.('input,select,textarea')){keys.add(e.code);if(e.code.startsWith('Arrow'))e.preventDefault()}});addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
 const wb=document.createElement('button');wb.textContent='Walk / Fly: off';wb.onclick=()=>{walk=!walk;keys.clear();wb.textContent='Walk / Fly: '+(walk?'on':'off');wb.blur()};$('b').append(wb);
 const tick=now=>{const dt=Math.min((now-prevT)/1000,.05);prevT=now;
@@ -2076,6 +2239,7 @@ const fan=(count,len,w,out,droop,root,tip,seg=3)=>{const P=[],C=[],I=[],a0=new T
 const leafy=(sway,back,near,far)=>veg(new T.MeshStandardMaterial({vertexColors:true,side:2,roughness:.85}),sway,back,near,far);
 const o=new T.Object3D,put=(p,s,lean=0)=>{o.position.set(...p);o.rotation.set((rnd()-.5)*lean,rnd()*6.28,(rnd()-.5)*lean);o.scale.setScalar(s);o.updateMatrix();return o.matrix.clone()};
 const inst=(g,m,list,parent,cast=false)=>{const im=new T.InstancedMesh(g,m,list.length);list.forEach((x,i)=>im.setMatrixAt(i,x));im.castShadow=cast;im.receiveShadow=true;parent.add(im);return im};
+await __ld.step(68,'Preparing ground and planting grass');
 // ---- exclusion masks: macro zones 1 grass, 2 road, 3 building, 4 river; site terrain is masked out of macro scatter
 const W=640,Z=new Uint8Array(W*W),H=new Float32Array(W*W).fill(-99),site=new Uint8Array(W*W),cell=(x,z)=>Math.floor(x+320)+Math.floor(z+320)*W;
 const raster=(mesh,fn)=>{mesh.updateWorldMatrix(true,false);const p=mesh.geometry.attributes.position,v=[V(),V(),V()];for(let t=0;t<p.count;t+=3){v.forEach((q,k)=>q.fromBufferAttribute(p,t+k).applyMatrix4(mesh.matrixWorld));const[a,b,c]=v,d=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z);if(Math.abs(d)<1e-6)continue;
@@ -2249,6 +2413,14 @@ const geos={},ims=[...buckets].map(([key,passes])=>{const[zone,tile,v]=key.split
  all.forEach(([m,c],i)=>{im.setMatrixAt(i,m);im.setColorAt(i,c)});im.computeBoundingSphere();im.boundingSphere.radius+=4;im.receiveShadow=true;
  Object.assign(im.userData,{base:passes[0].length,max:all.length,v:+v,lod,tris:g.index.count/3});zones[zone].add(im);return im});
 const total=[0,0].map(()=>[0,0,0,0,0]);for(const im of ims)total[+im.userData.lod][im.userData.v]+=im.userData.max;
+window.__macro=macro.filter(([o])=>o!==bankMesh).map(a=>a[0]);
+window.__siteGrass=list=>{for(let i=ims.length;i--;)if(ims[i].parent===zones.site){zones.site.remove(ims[i]);ims.splice(i,1)[0].dispose()}
+ buckets.clear();let n=0;if(list.some(l=>l[1]))scatter(surf(list,.5),GR.max,GR.spacing,()=>true,false,'site',()=>1);
+ for(const[key,passes]of buckets){const v=+key.split('|')[2];for(const l of passes)for(let i=l.length;i>1;){const j=R()*i--|0;[l[i],l[j]]=[l[j],l[i]]}
+  const all=passes.flat(),g=geos[v+false]??=clump(v,false),im=new T.InstancedMesh(g,gmat,all.length),base=passes[0].length,k=window.__gk??1;
+  all.forEach(([m,c],i)=>{im.setMatrixAt(i,m);im.setColorAt(i,c)});im.computeBoundingSphere();im.receiveShadow=true;
+  Object.assign(im.userData,{base,max:all.length,v,lod:false,tris:g.index.count/3});im.count=Math.round(k<=1?base*k:base+(all.length-base)*Math.min(1,(k-1)/19));n+=im.count;zones.site.add(im);ims.push(im)}
+ return n};
 console.log('grass maxInstances per archetype: full detail',total[0],'far LOD',total[1]);
 window.__gh=gu.uGrassHeight;
 let phase=0,prevT=performance.now(),lastK=-1;
@@ -2349,6 +2521,7 @@ const show=document.createElement('label');show.innerHTML='<input type="checkbox
 document.head.insertAdjacentHTML('beforeend','<style>#ui{z-index:5;}.l{z-index:1!important}</style>');
 setL('sun',15)}catch(e){console.error(e);const p=document.createElement('pre');p.style.cssText='position:fixed;right:8px;bottom:8px;z-index:99;max-width:60%;white-space:pre-wrap;background:#fff;color:#900;padding:8px';p.textContent='Visual layer error: '+e.message+'\n'+(e.stack||'').split('\n').slice(0,3).join('\n');document.body.append(p)}
 
+await __ld.step(80,'Adding dust, birds and light rays');
 // ---- traffic colour, white birds, dust, leaves, light rays
 {const am=(c=0)=>new T.MeshBasicMaterial({color:c,opacity:.5,blending:T.NoBlending,side:2}),acc=m=>(m.userData={accent:1,mask:am()},m);
 window.__ud={accent:1,mask:am()};
@@ -2393,7 +2566,7 @@ const collect=()=>{const L=new Set(MS);pg.traverse(o=>o.isMesh&&L.add(o));
  sc.traverse(o=>{if(!o.isMesh||o.isInstancedMesh)return;const p=o.geometry.parameters;
   if((o.isReflector&&o.visible)||/^macro_(grass|road|buildings)$/.test(o.name)||(p&&p.width>=8&&!o.material.transparent&&(o.geometry.type==='PlaneGeometry'||(o.geometry.type==='BoxGeometry'&&p.height<=.3))))L.add(o)});return[...L]};
 const shine=d=>{receivers??=collect();sc.updateMatrixWorld();castD.copy(d);
- origins.forEach((o,i)=>{rc.set(o.s,d);const hits=rc.intersectObjects(receivers,false);let h=hits[0];
+ origins.forEach((o,i)=>{rc.set(o.s,d);const hits=rc.intersectObjects(receivers,false).filter(q=>!q.object.userData.glass);let h=hits[0];
   // macro layers are discarded in the shader over the site, so prefer the site mesh just behind them
   if(h&&/^macro_(grass|road)$/.test(h.object.name))h=hits.find(q=>q.distance-h.distance<1.5&&MS.includes(q.object))??h;
   o.len=h?h.distance:0;const end=h?h.point:o.s;for(let k=0;k<6;k++){o.s.toArray(sA,i*18+k*3);end.toArray(eA,i*18+k*3)}
@@ -2576,6 +2749,7 @@ comp.insertPass(air,1);
 let want=true;const b=document.createElement('button');b.textContent='Depth & shafts';b.setAttribute('aria-pressed',want);b.onclick=()=>b.setAttribute('aria-pressed',want=!want);$('b').append(b);
 const draw=comp.render.bind(comp);comp.render=(...a)=>{air.enabled=want&&photo&&!S.illus&&!studyOn;draw(...a)};
 }catch(e){console.error('air pass',e)}
+await __ld.step(85,'Setting up painterly effects');
 // ===== Painterly mode + seagulls =====
 try{const{mergeGeometries}=await import('three/addons/utils/BufferGeometryUtils.js'),{ShaderPass}=await import('three/addons/postprocessing/ShaderPass.js');
 const hull=window.__hull,G=hull.parent,river=G.children.find(c=>c.isReflector),V3=T.Vector3,C=h=>new T.Color(h),rnd=(a=0,b=1)=>a+Math.random()*(b-a),WL=river.position.y,hAt=window.__hAt;
@@ -2654,6 +2828,10 @@ fragmentShader:'uniform sampler2D tDiffuse;uniform vec2 px;uniform float grain,k
  float l=dot(c,vec3(.3,.6,.1)),st=l*6.+ns(gl_FragCoord.xy*.07)*.5,sl=(floor(st)+smoothstep(.3,.7,fract(st)))/6.;c*=mix(1.,sl/max(l,.02),.45);
  c=mix(vec3(l),c,1.12);c=mix(c*vec3(.9,.93,1.14),c*vec3(1.07,1.01,.92),smoothstep(.2,.65,l));c=min(c,vec3(.96))*.96+.025;
  vec2 g=gl_FragCoord.xy;c*=1.+grain*.22*(sin(g.x*1.9+ns(g*.05)*3.)*sin(g.y*1.9)*.5+ns(g*.6)-.5);gl_FragColor=vec4(c,1.);}`});post.enabled=false;comp.addPass(post);
+import('./material_enhancer_module.js').then(({createMaterialEnhancer})=>{
+ window.__mat=createMaterialEnhancer({scene:sc,camera:cam,renderer:ren,composer:comp,bloomPass:bloom,siteGroup:window.__site,getRainLevel:()=>+document.getElementById('r').value,getTimeOfDayHours:()=>(window.__ti?.i.value??600)/60,getSunLight:()=>sun,getSkyObject:()=>sky,getUiContainer:()=>document.getElementById('ui'),onSwap:()=>window.__reghost?.()});
+ if(window.__site.children.length)window.__mat.enhanceSite(window.__site,window.__gy);
+});
 // UI
 let want=false,flock=14,dens=1;const btn=document.createElement('button');btn.textContent='Painterly';$('b').append(btn);
 btn.onclick=()=>{want=!want;if(want){setMode('Photo');photo=true}};$('b').addEventListener('click',e=>{if(/Photo render|Illustrated|Shadow study/.test(e.target.textContent))want=false});
@@ -2674,6 +2852,7 @@ comp.render=(...a)=>{const now=performance.now(),dt=Math.min((now-last)/1000,.05
 window.__paint={update,post,dome,veg,mats,WL,G,gulls,hull,set:v=>want=v};
 }catch(e){console.error('painterly',e)}
 
+await __ld.step(88,'Arranging the panel');
 // ===== dark panel: grouping, slider fills and 24 h time dial =====
 {const ui=$('ui'),ti=window.__ti,bar=ti.i.closest('label').parentElement.parentElement,day=[...bar.querySelectorAll('label')].find(l=>l!==ti.i.parentElement);
 const mk=(tag,cls,txt='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=txt;return e};
@@ -2716,4 +2895,11 @@ const sync=()=>{for(const i of ui.querySelectorAll('input[type=range]')){const l
   if(seen.get(i)===i.value)continue;seen.set(i,i.value);const lo=+(i.min||0),hi=+(i.max||100);i.style.setProperty('--f',(i.value-lo)/(hi-lo)*100+'%');
   const b=own.get(i);if(b)b.textContent=(FMT[l.id]??String)(+i.value)}
  if(pending===null&&S.min!==shown)draw(S.min);requestAnimationFrame(sync)};sync()}
+import('./arch_board_module.js').then(m=>m.createArchBoard({scene:sc,camera:cam,renderer:ren,ui:$('ui'),getWind:()=>window.__windData,getHidden:()=>[rain.o,wind.group,window.__windGroup],getTimeDial:()=>window.__ti?.i})).catch(e=>console.error('Board',e));
+await __ld.step(90,'Loading your design');
+await window.__auto();
+await __ld.step(99,'Drawing the first frame');
+try{const{createCatSystem}=await import('./cats_module.js');
+ window.__cats=createCatSystem({scene:sc,camera:cam,renderer:ren,controls:ct,siteGroup:window.__site,getWalkSurfaces:()=>(window.__macro||[]).slice(0,2),getExcludedSurfaces:()=>(window.__macro||[]).slice(2),getUiContainer:()=>document.getElementById('ui')})}catch(e){console.error('cats',e)}
+__ld.done();
 </script>

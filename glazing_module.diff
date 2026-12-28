@@ -1,0 +1,163 @@
+--- /tmp/m.js	2026-12-28 02:44:17.806798323 +0000
++++ material_enhancer_module.js	2026-12-28 02:44:25.133324043 +0000
+@@ -5,19 +5,31 @@
+ 
+ const TEX_SCALE_METERS = 3;   // one texture tile
+ const AO_RAY_BUDGET_MS = 150;
++const GLASS_OPACITY = .2, GLASS_TINT = '#dfe6ea', GLASS_ENV_INTENSITY = 1.25;
++const FRAME = /mullion|transom|sash|spider|gasket/, FRAME_NEAR_GLASS = /frame|(^|[^a-z])fins?([^a-z]|$)|channel|seal|bead/, GLAZED = /glass|glaz|window|skylight|curtain|door/;
++const SOLID = /wall|door|trim|sill|lintel|brick|concrete|timber|wood|metal|steel|alumin|acrylic|polycarb|etfe|translu|frosted|water|roof|slab|floor/;
++// true when every edge is shared by two triangles (a solid pane, not a single sheet)
++function isClosed(g) {
++  const P = g.attributes.position, I = g.index, n = I ? I.count : P.count, edges = new Map();
++  if (n > 30000) return false;
++  const key = i => { const k = I ? I.getX(i) : i; return `${P.getX(k).toFixed(3)},${P.getY(k).toFixed(3)},${P.getZ(k).toFixed(3)}`; };
++  for (let i = 0; i < n; i += 3) for (let j = 0; j < 3; j++) { const e = [key(i + j), key(i + (j + 1) % 3)].sort().join('|'); edges.set(e, (edges.get(e) || 0) + 1); }
++  return n > 0 && [...edges.values()].every(c => c > 1);
++}
+ // name pattern, roughness, metalness, envMapIntensity, tint, texture style, wet response
+ const TYPES = {
+-  glazing: [/glass|glaz|window|skylight|curtain/, .08, 0, 1.2, '#b9cdd2', '', 0],
++  glazing: [/(?!)/, .05, 0, GLASS_ENV_INTENSITY, GLASS_TINT, '', 0],
++  frame: [/(?!)/, .38, .82, 1, '#a9adb0', 'brushed', .5],
+   acrylic_translucent: [/acrylic|etfe|polycarb|translu|diffuser|frosted/, .5, 0, .6, '#dfe5e6', '', .3],
+-  court_floor: [/court|futsal/, .8, 0, .25, '#66767a', 'grain', .5],
++  court_floor: [/court|futsal/, .8, 0, .35, '#66767a', 'grain', .5],
+   turf_ground: [/turf|grass|lawn|terrain|ground/, 1, 0, .1, '#4a4d30', '', 0],
+   terracotta_screen: [/terracotta|brick|breeze|perforat|mashrabiya|expanded|grill|screen/, .85, 0, .3, '#a58475', 'grain', .6],
+   timber: [/timber|wood|teak|deck|batten|pergola|rafter|louv|trellis/, .7, 0, .35, '#8d7c68', 'wood', .8],
+   metal: [/metal|steel|alumin|zinc|fascia|mullion|flashing|rail|truss|seam/, .4, .8, .95, '#9ca1a4', 'brushed', .5],
+   roof_membrane: [/roof|membrane|canopy|shingle/, .65, 0, .5, '#b4b7b6', 'seam', 1],
+-  stone_paving: [/road|asphalt|path|walk|granite|tile|paving|plaza|kerb|parking|apron|stone/, .85, 0, .3, '#8b8b87', 'joint', 1],
+-  plaster: [/plaster|stucco|render|clad|facade|soffit|ceiling|white/, .9, 0, .3, '#dcdbd6', 'grain', .5],
+-  concrete: [/concrete|wall|plinth|column|core|slab|stair/, .82, 0, .35, '#b1b0ab', 'concrete', .8],
++  stone_paving: [/road|asphalt|path|walk|granite|tile|paving|plaza|kerb|parking|apron|stone/, .85, 0, .35, '#8b8b87', 'joint', 1],
++  plaster: [/plaster|stucco|render|clad|facade|soffit|ceiling|white/, .9, 0, .42, '#dcdbd6', 'grain', .5],
++  concrete: [/concrete|wall|plinth|column|core|slab|stair/, .82, 0, .42, '#b1b0ab', 'concrete', .8],
+ };
+ const SKIP = /cats|futsal|defaultWater|customWater/i;
+ const PRESETS = {
+@@ -53,19 +65,23 @@
+ if(all(lessThan(abs(fract(cq/.3)-.5),vec2(.33))))discard;
+ #endif`;
+ 
+-export function createMaterialEnhancer({ scene, camera, renderer, composer, bloomPass, siteGroup, getRainLevel, getTimeOfDayHours, getSunLight, getSkyObject, getUiContainer, createGlazing, onSwap }) {
++export function createMaterialEnhancer({ scene, camera, renderer, composer, bloomPass, siteGroup, getRainLevel, getTimeOfDayHours, getSunLight, getSkyObject, getUiContainer, onSwap }) {
+   const U = { uN: { value: .5 }, uWet: { value: 0 }, uAO: { value: .75 }, uDet: { value: 1 }, uMaq: { value: 0 }, uGy: { value: 0 } };
+-  const P = { ...PRESETS['Neutral Matte'], highlights: 0, shadows: 0, temp: 0, tint: 0, tone: 'AgX', auto: true };
++  const P = { ...PRESETS['Neutral Matte'], glass: GLASS_OPACITY, refract: false, highlights: 0, shadows: 0, temp: 0, tint: 0, tone: 'AgX', auto: true };
+   const textures = {}, cache = new Map(), pmrem = new T.PMREMGenerator(renderer);
+   let env = null, envHour = null, envDue = 0, last = performance.now();
+ 
+   function classify(o, m) {
+     let names = m.name || ''; for (let p = o; p && p !== siteGroup; p = p.parent) names += ' ' + p.name;
+     names = names.toLowerCase();
++    const mat = (m.name || '').toLowerCase(), own = mat + ' ' + o.name.toLowerCase();
++    const isFrame = t => FRAME.test(t) || FRAME_NEAR_GLASS.test(t) && GLAZED.test(names);
++    if (isFrame(mat) || !/glass|glaz/.test(mat) && isFrame(o.name.toLowerCase())) return ['frame', names];
++    if (/glass|glaz/.test(own) || !SOLID.test(own) && (/pane|window|skylight|curtain/.test(own) || m.transparent && m.opacity < .9)) return ['glazing', names];
+     for (const [k, v] of Object.entries(TYPES)) if (v[0].test(names)) return [k, names];
+     const c = m.color || new T.Color(1, 1, 1), hsl = c.getHSL({});
+     const b = new T.Box3().setFromObject(o), s = b.getSize(new T.Vector3());
+-    const k = m.transparent && m.opacity < .7 ? 'glazing' : m.metalness > .5 ? 'metal' : hsl.s > .45 ? 'accent_painted' : s.y < 1 && b.max.y < U.uGy.value + 1 ? 'stone_paving' : hsl.l > .65 ? 'plaster' : 'concrete';
++    const k = m.metalness > .5 ? 'metal' : hsl.s > .45 ? 'accent_painted' : s.y < 1 && b.max.y < U.uGy.value + 1 ? 'stone_paving' : hsl.l > .65 ? 'plaster' : 'concrete';
+     return [k, names];
+   }
+ 
+@@ -103,8 +119,13 @@
+ 
+   function make(type, src, names) {
+     const [, rough, metal, envI, tint, style, wet] = TYPES[type] || [0, .75, 0, .35, '#ffffff', 'grain', .6];
+-    if (type === 'glazing') { const g = createGlazing?.() || new T.MeshPhysicalMaterial({ color: tint, roughness: rough, ior: 1.5, transparent: true, opacity: .35, clearcoat: .3, depthWrite: false }); g.userData.envI = envI; return g; }
+-    const phys = ['metal', 'acrylic_translucent', 'roof_membrane', 'stone_paving', 'timber', 'concrete'].includes(type);
++    if (type === 'glazing') {
++      const g = new T.MeshPhysicalMaterial({ color: tint, roughness: rough, metalness: 0, ior: 1.5, reflectivity: .9, clearcoat: 1, clearcoatRoughness: .04, transparent: true, opacity: P.glass, depthWrite: false });
++      const base = new T.Color(tint), h = src.color?.getHSL({});
++      if (h && h.s > .25 && h.l > .35) base.lerp(src.color, .35);
++      g.userData = { glass: true, envI, base }; return g;
++    }
++    const phys = ['metal', 'frame', 'acrylic_translucent', 'roof_membrane', 'stone_paving', 'timber', 'concrete'].includes(type);
+     const m = new (phys ? T.MeshPhysicalMaterial : T.MeshStandardMaterial)({ roughness: rough, metalness: metal, side: src.side });
+     for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'alphaMap', 'aoMap', 'emissiveMap']) if (src[k]) m[k] = src[k];
+     if (src.emissive) m.emissive.copy(src.emissive);
+@@ -113,9 +134,10 @@
+     c.setHSL(h.h, h.s * .7, h.l);
+     if (!src.map && !src.vertexColors && type !== 'accent_painted') c.lerp(new T.Color(tint), .5);
+     m.color.copy(c);
++    if (type === 'frame') { m.color.lerp(new T.Color(tint), .7); m.vertexColors = false; }
+     if (phys) { m.clearcoat = .001; m.clearcoatRoughness = .25; }
+     if (type === 'acrylic_translucent') Object.assign(m, { transparent: true, opacity: .6, clearcoat: .4, depthWrite: false });
+-    else if (src.transparent) Object.assign(m, { transparent: true, opacity: src.opacity, depthWrite: src.depthWrite });
++    else if (src.transparent && type !== 'frame') Object.assign(m, { transparent: true, opacity: src.opacity, depthWrite: src.depthWrite });
+     if (m.alphaMap || src.alphaTest) Object.assign(m, { alphaTest: .45, transparent: false, depthWrite: true, side: T.DoubleSide });
+     m.userData = { tex: textures[style || 'grain'] ||= texture(style || 'grain'), wet, envI, baseRough: rough };
+     const pat = m.alphaMap || src.alphaTest || (src.map && src.transparent) ? 0 : /louv|trellis/.test(names) ? 2 : /breeze|grill|grate/.test(names) ? 3 : /perforat|mesh_screen|screen|canopy_perf/.test(names) ? 1 : 0;
+@@ -143,7 +165,7 @@
+   function enhanceSite(target = siteGroup, groundY) {
+     if (groundY != null) U.uGy.value = groundY;
+     target.updateMatrixWorld(true);
+-    const list = [], count = {}, old = [...cache.values()]; let kept = 0; cache.clear();
++    const list = [], panes = [], frames = [], count = {}, old = [...cache.values()]; let kept = 0; cache.clear();
+     target.traverse(o => {
+       if (!o.isMesh || o.isInstancedMesh || !o.geometry.attributes.position) return;
+       for (let p = o; p && p !== target; p = p.parent) if (SKIP.test(p.name)) return;
+@@ -151,24 +173,38 @@
+       list.push(o);
+       const convert = src => {
+         if (src.isShaderMaterial) return src;
+-        const [type, names] = classify(o, src), key = [type, src.uuid, o.userData.cls, names].join('|');
++        const [type, names] = classify(o, src), side = type === 'glazing' && isClosed(o.geometry) ? T.FrontSide : T.DoubleSide;
++        const key = [type, src.uuid, o.userData.cls, names, type === 'glazing' ? side : ''].join('|');
++        if (type === 'glazing') panes.push(o); if (type === 'frame') frames.push(o);
+         count[type] = (count[type] || 0) + 1; if (src.map) kept++;
+-        if (!cache.has(key)) cache.set(key, make(type, src, names));
++        if (!cache.has(key)) { const made = make(type, src, names); if (type === 'glazing') made.side = side; cache.set(key, made); }
+         return cache.get(key);
+       };
+       const src = o.userData.mat || (o.userData.src ||= o.material);
+       o.material = Array.isArray(src) ? src.map(convert) : convert(src);
+       const pat = [o.material].flat().find(m => m.userData.pat)?.userData.pat;
+       o.customDepthMaterial = pat ? depthFor(pat) : undefined;
++      o.userData.glass = [o.material].flat().every(m => m.userData.glass);
++      o.castShadow = o.receiveShadow = !o.userData.glass;
++      o.renderOrder = o.userData.glass ? 2 : 0;
+     });
+-    bakeAO(list); apply(); onSwap?.();
++    bakeAO(list); apply(); renderer.shadowMap.needsUpdate = true;
++    const sample = a => `${a.length} [${[...new Set(a.map(o => o.name))].slice(0, 4).join(', ')}]`;
++    console.log(`glazing panes: ${sample(panes)} castShadow:false | mullions/frames: ${sample(frames)} castShadow:true | fake mullion texture disabled: true`);
+     old.forEach(m => m.dispose());
+     console.log('materials', Object.entries(count).map(([k, v]) => `${k}:${v}`).join(' '), '| textured slots kept', kept);
+   }
+ 
+   function apply() {
+     U.uN.value = P.weather; U.uAO.value = P.ao; U.uDet.value = P.detail; U.uMaq.value = P.maq;
+-    for (const m of cache.values()) { m.envMap = env?.texture || null; m.envMapIntensity = m.userData.envI * P.reflect; m.needsUpdate = true; }
++    for (const m of cache.values()) {
++      m.envMap = env?.texture || null; m.envMapIntensity = m.userData.envI * P.reflect; m.needsUpdate = true;
++      if (!m.userData.glass) continue;
++      delete m.userData.o; // so See Inside re-caches this state
++      m.color.copy(P.maq ? new T.Color('#eef0ee') : m.userData.base);
++      Object.assign(m, { roughness: P.maq ? .35 : .05, depthWrite: false }, P.refract && !P.maq ? { transmission: .9, thickness: .08, opacity: 1, transparent: false } : { transmission: 0, thickness: 0, opacity: P.maq ? Math.max(.35, P.glass) : P.glass, transparent: true });
++    }
++    onSwap?.();
+   }
+   function refreshEnvironment() {
+     const sky = getSkyObject?.(), s = new T.Scene();
+@@ -188,6 +224,7 @@
+   function update(dt, elapsed, rain = getRainLevel(), hours = getTimeOfDayHours()) {
+     const target = Math.max(P.wet, P.auto ? rain / 100 : 0);
+     U.uWet.value += (target - U.uWet.value) * Math.min(1, dt * 4);
++    for (const m of cache.values()) if (m.userData.glass) m.clearcoatRoughness = .04 - .02 * U.uWet.value;
+     for (const m of cache.values()) if (m.isMeshPhysicalMaterial && m.userData.tex) m.clearcoat = Math.max(.001, m.userData.envI > .8 ? .15 : 0, U.uWet.value * m.userData.wet * .4) ;
+     if (hours !== envHour) { envHour = hours; envDue = performance.now() + 250; }
+     if (envDue && performance.now() > envDue) { envDue = 0; refreshEnvironment(); }
+@@ -212,6 +249,8 @@
+   row('<input type="checkbox"> Screen AO (GTAO)', i => gtao.enabled = i.checked);
+   row('AO Radius <input type="range" min="0.1" max="3" step="0.1" value="0.5">', i => gtao.updateGtaoMaterial({ radius: +i.value }));
+   row('AO Blend <input type="range" min="0" max="1" step="0.05" value="1">', i => gtao.blendIntensity = +i.value);
++  row(`Glass Opacity <input type="range" min="0.18" max="0.26" step="0.01" value="${GLASS_OPACITY}">`, i => { P.glass = +i.value; apply(); });
++  row('<input type="checkbox"> Refractive Glass (Transmission)', i => { P.refract = i.checked; apply(); }).parentElement.title = 'Adds an extra GPU render pass every frame';
+   row('<input type="checkbox" checked> Auto Wetness (#r)', i => P.auto = i.checked);
+   row('<button type="button">Re-analyze Model</button>', () => enhanceSite());
+ 

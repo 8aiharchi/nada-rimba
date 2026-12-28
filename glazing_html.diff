@@ -1,0 +1,17 @@
+--- /tmp/a.html	2026-12-28 02:44:17.724402157 +0000
++++ site_water_v7.html	2026-12-28 02:44:17.859581781 +0000
+@@ -904,3 +904,2 @@
+-  if(glass){[o.material].flat().forEach(m=>m.dispose());o.material=createGlazingWithMullionsMaterial()}
+-  o.castShadow=o.receiveShadow=true;
+-  if(glass||has('ROOF|BUILDING|WALL|DECK')||(!tagged&&b.max.y-b.min.y>1.5)){solid.push(o);all.union(b)}});
++  o.castShadow=o.receiveShadow=!o.userData.glass;
++  if(glass||o.userData.glass||has('ROOF|BUILDING|WALL|DECK')||(!tagged&&b.max.y-b.min.y>1.5)){solid.push(o);all.union(b)}});
+@@ -953 +952 @@
+-  Object.assign(m,on?{transparent:true,opacity:.14,depthWrite:false,side:T.FrontSide}:u.o);o.castShadow=!on;m.needsUpdate=true}applied=on}
++  Object.assign(m,on?{transparent:true,opacity:o.userData.glass?.08:.14,depthWrite:false,side:T.FrontSide}:u.o);o.castShadow=!on&&!o.userData.glass;m.needsUpdate=true}applied=on}
+@@ -2541 +2540 @@
+- origins.forEach((o,i)=>{rc.set(o.s,d);const hits=rc.intersectObjects(receivers,false);let h=hits[0];
++ origins.forEach((o,i)=>{rc.set(o.s,d);const hits=rc.intersectObjects(receivers,false).filter(q=>!q.object.userData.glass);let h=hits[0];
+@@ -2804 +2803 @@
+- window.__mat=createMaterialEnhancer({scene:sc,camera:cam,renderer:ren,composer:comp,bloomPass:bloom,siteGroup:window.__site,getRainLevel:()=>+document.getElementById('r').value,getTimeOfDayHours:()=>(window.__ti?.i.value??600)/60,getSunLight:()=>sun,getSkyObject:()=>sky,getUiContainer:()=>document.getElementById('ui'),createGlazing:createGlazingWithMullionsMaterial,onSwap:()=>window.__reghost?.()});
++ window.__mat=createMaterialEnhancer({scene:sc,camera:cam,renderer:ren,composer:comp,bloomPass:bloom,siteGroup:window.__site,getRainLevel:()=>+document.getElementById('r').value,getTimeOfDayHours:()=>(window.__ti?.i.value??600)/60,getSunLight:()=>sun,getSkyObject:()=>sky,getUiContainer:()=>document.getElementById('ui'),onSwap:()=>window.__reghost?.()});
